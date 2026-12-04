@@ -2,7 +2,7 @@
 
 - Status: Phase 0 draft
 - Scope: external FIPS daemon, Robotweax SRT endpoints, local observation adapters, retained evidence
-- Last updated: 2026-08-30
+- Last updated: 2026-12-04
 
 ## Assets
 
@@ -66,7 +66,32 @@ authorization decision.
 5. Route changes increment a route epoch and preserve their reason and evidence quality.
 6. A result cannot be `passed` when downstream payload validation is required but absent.
 7. Control and native sockets are accessible only to the dedicated service identity.
-8. FIPS naming must never imply FIPS 140 certification.
+8. FIPS naming must never imply FIPS 140 certification (or FIPS 203 / 204 / 205 post-quantum standardization).
+9. Inner SRT encryption inside classical overlays uses `SRTO_ENFORCEDENCRYPTION=1`, `SRTO_PBKEYLEN=32`
+   (`AES-256-GCM` between Robotweax peers), and `44`-byte (`264`-bit) CSPRNG URL-safe Base64 passphrases
+   strictly within `32..64` bytes so `PBKDF2-HMAC-SHA1` never pre-hashes key material to 160 bits.
+
+## Cryptographic posture and Harvest-Now-Decrypt-Later (HNDL) boundary
+
+Unmodified `jmcorgan/fips v0.5.3` (`secp256k1` static and ephemeral ECDH in a Noise-style handshake)
+provides **classical-only** overlay authentication and confidentiality. It includes no post-quantum key
+encapsulation (`ML-KEM`) and is therefore exposed to Harvest-Now-Decrypt-Later (HNDL) capture against
+recorded underlay traffic, in addition to its single-daemon `fd00::/8` routing constraint and `1,203`-byte
+inner payload ceiling (`ADR-0014`).
+
+Until native post-quantum SRT peer authentication or a post-quantum overlay provider is active:
+
+- **Inner symmetric SRT hardening (mandatory in Phase 0):** Every SRT stream carried over `FIPS` must
+  enforce `SRTO_ENFORCEDENCRYPTION=1`, `SRTO_PBKEYLEN=32` (`AES-256-GCM` with post-establishment key-length
+  verification on listeners), and a fresh `44`-byte (`264`-bit) CSPRNG URL-safe Base64 passphrase (`32..64`
+  bytes) provisioned out-of-band over TLS 1.3 with hybrid PQ key exchange (`X25519MLKEM768`). This retains
+  ~`128`-bit quantum Grover resistance on the media payload even if outer `secp256k1` overlay traffic is
+  recorded.
+- **Post-quantum overlay adapter path (Phase 1):** Rather than forking `jmcorgan/fips`, `RIMF` path and
+  overlay adapters will allow deployments requiring CNSA 2.0 / HNDL-resistant WAN transport and full
+  `7-TS = 1,316`-byte media payloads to bind dual Linux XFRM `if_id` IPsec tunnels (`strongSwan 6.0+`
+  keyed with `P-384 + ML-KEM-1024`, `SRTO_MSS=1400` on `>= 1,440 B` WAN or `1316` + `6-TS = 1128` below
+  `1,440 B`) or portable `WireGuard + Rosenpass` (`SRTO_MSS=1380` / `1300`) alongside `FIPS`.
 
 ## Evidence-lab risks
 
