@@ -1,9 +1,11 @@
 # Robotweax Intelligent Media Fabric
 
 Robotweax Intelligent Media Fabric is an evidence-gated research and product project for
-professional contribution-media networking. It investigates how Robotweax SRT can use FIPS
+professional contribution-media networking. It investigates how Robotweax Transport can use FIPS
 (Free Internetworking Peering System) for identity, discovery, NAT traversal, secure mesh
 connectivity, and network telemetry without weakening SRT's reliability and timing contracts.
+
+Haivision created and open-sourced Secure Reliable Transport (SRT) and continues to maintain the protocol.
 
 This repository is public, MIT-licensed and pre-alpha. It does not define a released product, API, ABI, wire
 protocol, security property, performance target, SLA, or delivery commitment.
@@ -28,10 +30,10 @@ a global relay service, dynamic encoder control, or ML-based decisions.
 FIPS
     identity + discovery + NAT + secure mesh + telemetry
 
-Robotweax SRT
+Robotweax Transport
     media reliability + timing + FEC + connection groups
 
-Robotweax SRT Telemetry
+Telemetry SDK for SRT
     SRT field semantics + deltas + quality + raw evidence
 
 Robotweax Intelligent Media Fabric
@@ -41,7 +43,7 @@ Robotweax Intelligent Media Fabric
 
 The first technical question is deliberately narrower than the eventual product vision:
 
-> Can a realistic Robotweax SRT stream run transparently over a pinned FIPS data plane within a
+> Can a realistic Robotweax Transport stream run transparently over a pinned FIPS data plane within a
 > predeclared correctness, MTU, CPU, timing, and continuity budget?
 
 ## Repository map
@@ -86,7 +88,7 @@ G4 unpassed until faulted route transitions and independent downstream media val
 The internal strategy is maintained in the private SRT Knowledge Base at commit
 [`b6276d5fdef7afa4ec2d5db5b4c6b64d016a88a6`](https://github.com/Robotweax/srt_knowledge_base/blob/b6276d5fdef7afa4ec2d5db5b4c6b64d016a88a6/docs/project/robotweax-intelligent-media-fabric-strategy.md).
 
-Public Robotweax SRT contracts remain authoritative in the Robotweax SRT repository. This project
+Public Robotweax Transport contracts remain authoritative in the Robotweax Transport repository. This project
 must consume public, installed, versioned interfaces rather than private SRT implementation details.
 
 ## Licensing and contributions
@@ -96,7 +98,9 @@ and runs are not included and keep their own licenses. See
 [LICENSE_POLICY.md](LICENSE_POLICY.md), [THIRD_PARTY.md](THIRD_PARTY.md), and
 [CONTRIBUTING.md](CONTRIBUTING.md).
 
-Every component the experiments build is public: Robotweax SRT, Robotweax SRT Telemetry (public
+Every component the experiments build is public: Robotweax Transport, Telemetry SDK for SRT (public
 since 2026-11-13) and FIPS. The G1 and G4 experiment workflows still check the first two out with
 this repository's read token and fail without it, so they do not yet run for pull requests from
 forks. `make check` needs nothing but Python.
+
+SRT is a registered trademark of Haivision Systems Inc. [SRT Alliance trademark terms](https://srtalliance.org/membership-terms/).
