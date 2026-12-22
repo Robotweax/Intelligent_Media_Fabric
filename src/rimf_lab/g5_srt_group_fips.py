@@ -127,7 +127,20 @@ from .g5_srt_group import (
 from .media_frames import assess_media_frames
 from .media_stream import GAP_THRESHOLD_NS, TS_PACKET_BYTES
 from .srt_adapter import adapt_srt_telemetry_jsonl
+from .transport_pins import (
+    ACTIVE_PINS,
+    FIPS_PINS_2026_11_13,
+    TransportPins,
+    read_bundle_result,
+)
 
+
+HISTORICAL_G5_FIPS_BUNDLES = {
+    # 2026-11-14-g5-srt-group-fips-backup-43574559867
+    "986b356ea03d98b98ef5165910dacd7d092fb4d1e13e6078d1027d36c62b7500": FIPS_PINS_2026_11_13,
+    # 2026-11-14-g5-srt-group-fips-broadcast-43574559867
+    "708575a28f8698ea6d4c530423485fbd408457723ed96a5a77ba8385c1309cbc": FIPS_PINS_2026_11_13,
+}
 
 EVIDENCE_TYPE = "g5-srt-group-fips"
 DEVICE_ID = "four-node-group-diamond-two-fips-overlays"
@@ -698,7 +711,7 @@ def run_g5_srt_group_fips(
                     "--message-bytes", str(DATAGRAM_BYTES),
                     "--jsonl-output", str(recording), "--flow-id", flow_id,
                     "--provider-version", EXPECTED_SRT_VERSION, "--provider-revision", EXPECTED_SRT_COMMIT,
-                    "--build-profile", "ubuntu-24.04-release-shared-openssl",
+                    "--build-profile", ACTIVE_PINS.build_profile,
                     "--recorder-capacity", str(RECORDER_CAPACITY)]
 
         listener = _Peer(_peer_command(
@@ -1074,7 +1087,9 @@ def _require(condition: bool, message: str) -> None:
         raise ContractError(message)
 
 
-def validate_g5_srt_group_fips_result(result: Any) -> None:
+def validate_g5_srt_group_fips_result(
+    result: Any, *, pins: TransportPins = ACTIVE_PINS
+) -> None:
     _require(isinstance(result, dict), "SRT-group-over-FIPS result must be an object")
     _require(result.get("schema_version") == 1 and result.get("evidence_type") == EVIDENCE_TYPE,
              "SRT-group-over-FIPS result schema/evidence_type is invalid")
@@ -1106,10 +1121,10 @@ def validate_g5_srt_group_fips_result(result: Any) -> None:
              "passed SRT-group-over-FIPS result fields are invalid")
     _require(all(cleanup.values()), "passed SRT-group-over-FIPS result requires complete cleanup")
     provenance = result["provenance"]
-    for field, expected in (("srt_repository", SRT_REPOSITORY), ("srt_commit", EXPECTED_SRT_COMMIT),
+    for field, expected in (("srt_repository", pins.srt_repository), ("srt_commit", pins.srt_commit),
                             ("telemetry_repository", TELEMETRY_REPOSITORY),
-                            ("telemetry_commit", EXPECTED_TELEMETRY_COMMIT),
-                            ("fips_repository", FIPS_REPOSITORY), ("fips_commit", EXPECTED_FIPS_COMMIT),
+                            ("telemetry_commit", pins.telemetry_commit),
+                            ("fips_repository", FIPS_REPOSITORY), ("fips_commit", pins.fips_commit),
                             ("fips_source_tree_state", "clean")):
         _require(provenance.get(field) == expected, f"SRT-group-over-FIPS provenance {field} is invalid")
     _require(str(provenance.get("ffmpeg_version", "")).startswith(EXPECTED_FFMPEG_VERSION + " "),
@@ -1168,8 +1183,8 @@ def validate_g5_srt_group_fips_result(result: Any) -> None:
 
 def validate_g5_srt_group_fips_bundle(directory: Path) -> None:
     directory = directory.resolve()
-    result = load_json(directory / "result.json")
-    validate_g5_srt_group_fips_result(result)
+    result, pins = read_bundle_result(directory, HISTORICAL_G5_FIPS_BUNDLES, "SRT-group-over-FIPS")
+    validate_g5_srt_group_fips_result(result, pins=pins)
     if result["status"] == "failed":
         return
     for name, record in result["files"].items():
@@ -1178,7 +1193,7 @@ def validate_g5_srt_group_fips_bundle(directory: Path) -> None:
         except OSError as exc:
             raise ContractError(f"cannot read SRT-group-over-FIPS file {name}: {exc}") from exc
         _require(actual == record, f"SRT-group-over-FIPS file digest/size mismatch: {name}")
-    faults, _, base_timeline = validate_group_files(directory, result)
+    faults, _, base_timeline = validate_group_files(directory, result, pins)
     fips = _read_jsonl(directory / "fips-observations.jsonl")
     _require(bool(fips) and result["capture"]["fips_observations"] == len(fips),
              "FIPS observation count disagrees with the retained observations")

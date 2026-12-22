@@ -4,6 +4,9 @@ on:
   workflow_dispatch:
   pull_request:
     paths:
+      - .github/scripts/build-transport-peer.sh
+      - dependency-pins/baselines.json
+      - src/rimf_lab/transport_pins.py
       - .github/workflows/g5-srt-group.yml
       - src/rimf_lab/g5_srt_group.py
       - src/rimf_lab/media_stream.py
@@ -16,8 +19,8 @@ concurrency:
   cancel-in-progress: false
 
 env:
-  SRT_COMMIT: e45d0edd346e5c427d85e4c3b1ac605c81a23397
-  TELEMETRY_COMMIT: d03ca4527b005be0cfbe542ddaac6c0ede5e7955
+  SRT_COMMIT: 87144bd010f2f678ea4d9b5254e816c0e9e7f133
+  TELEMETRY_COMMIT: 181fccf1cb90918c52f046e9271c039312a7301d
   SRT_SOURCE: ${{ github.workspace }}/dependencies/srt
   SRT_BUILD: /tmp/rimf-g5-srt-build
   TELEMETRY_SOURCE: ${{ github.workspace }}/dependencies/srt_telemetry
@@ -26,6 +29,8 @@ env:
 
 jobs:
   capture:
+    # Limit privileged network experiments to trusted branches.
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     strategy:
@@ -40,21 +45,11 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Require bounded dependency read token
-        env:
-          ROBOTWEAX_REPO_TOKEN: ${{ secrets.ROBOTWEAX_REPO_TOKEN }}
-        run: |
-          test -n "$ROBOTWEAX_REPO_TOKEN" || {
-            echo "ROBOTWEAX_REPO_TOKEN must read Contents for Robotweax/srt and Robotweax/srt_telemetry" >&2
-            exit 1
-          }
-
-      - name: Checkout pinned Robotweax SRT
+      - name: Checkout pinned Robotweax Transport
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
-          repository: Robotweax/srt
+          repository: Robotweax/transport
           ref: ${{ env.SRT_COMMIT }}
-          token: ${{ secrets.ROBOTWEAX_REPO_TOKEN }}
           path: dependencies/srt
           persist-credentials: false
 
@@ -63,7 +58,6 @@ jobs:
         with:
           repository: Robotweax/srt_telemetry
           ref: ${{ env.TELEMETRY_COMMIT }}
-          token: ${{ secrets.ROBOTWEAX_REPO_TOKEN }}
           path: dependencies/srt_telemetry
           persist-credentials: false
 
@@ -78,6 +72,7 @@ jobs:
             iputils-ping \
             libssl-dev \
             ninja-build \
+            python3-jsonschema \
             pkg-config
 
       - name: Verify dependency revisions
@@ -85,29 +80,10 @@ jobs:
           test "$(git -C "$SRT_SOURCE" rev-parse HEAD)" = "$SRT_COMMIT"
           test "$(git -C "$TELEMETRY_SOURCE" rev-parse HEAD)" = "$TELEMETRY_COMMIT"
 
-      - name: Build pinned shared Robotweax SRT
+      - name: Build installed Transport and test Telemetry
         run: |
-          cmake -S "$SRT_SOURCE" -B "$SRT_BUILD" -G Ninja \
-            -DCMAKE_BUILD_TYPE=Release \
-            -DBUILD_SHARED_LIBS=ON \
-            -DROBOTWEAX_SRT_BUILD_TESTS=OFF \
-            -DROBOTWEAX_SRT_BUILD_BENCHMARKS=OFF \
-            -DROBOTWEAX_SRT_BUILD_TOOLS=OFF
-          cmake --build "$SRT_BUILD" --parallel --target robotweax_srt
-          test -f "$SRT_BUILD/librobotweax-srt.so"
-
-      - name: Build pinned Telemetry incident peer and run its suite
-        run: |
-          cmake -S "$TELEMETRY_SOURCE" -B "$TELEMETRY_BUILD" -G Ninja \
-            -DCMAKE_BUILD_TYPE=Release \
-            -DROBOTWEAX_SRT_TELEMETRY_BUILD_TESTS=ON \
-            -DROBOTWEAX_SRT_TELEMETRY_BUILD_PUBLIC_SRT_ADAPTER=ON \
-            -DROBOTWEAX_SRT_TELEMETRY_SRT_INCLUDE_DIR="$SRT_SOURCE/include" \
-            -DROBOTWEAX_SRT_TELEMETRY_SRT_LIBRARY="$SRT_BUILD/librobotweax-srt.so" \
-            -DROBOTWEAX_SRT_TELEMETRY_RUNTIME_TEST_PROVIDER=robotweax-srt
-          cmake --build "$TELEMETRY_BUILD" --parallel
-          ctest --test-dir "$TELEMETRY_BUILD" --output-on-failure
-          PEER_HELP="$(env LD_LIBRARY_PATH="$SRT_BUILD" \
+          bash .github/scripts/build-transport-peer.sh
+          PEER_HELP="$(env LD_LIBRARY_PATH="$SRT_BUILD/stage/lib" \
             "$TELEMETRY_BUILD/robotweax_srt_telemetry_public_srt_incident_peer" --help 2>&1 || true)"
           grep --fixed-strings -- '--group broadcast|backup' <<< "$PEER_HELP"
 
@@ -118,10 +94,10 @@ jobs:
             "PYTHONPATH=$GITHUB_WORKSPACE/src" \
             python3 -m rimf_lab run-g5-srt-group \
               --srt-source "$SRT_SOURCE" \
-              --srt-library "$SRT_BUILD/librobotweax-srt.so" \
+              --srt-library "$SRT_BUILD/stage/lib/librobotweax-srt.so" \
               --telemetry-source "$TELEMETRY_SOURCE" \
               --incident-peer "$TELEMETRY_BUILD/robotweax_srt_telemetry_public_srt_incident_peer" \
-              --library-dir "$SRT_BUILD" \
+              --library-dir "$SRT_BUILD/stage/lib" \
               --ffmpeg /usr/bin/ffmpeg \
               --output-dir "$GITHUB_WORKSPACE/$OUTPUT_DIR" \
               --project-revision "${{ github.event.pull_request.head.sha || github.sha }}" \

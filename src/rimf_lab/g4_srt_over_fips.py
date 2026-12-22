@@ -46,16 +46,25 @@ from .fips_g2_linux import (
     valid_connect_acknowledgement,
 )
 from .srt_adapter import adapt_srt_telemetry_jsonl
+from .transport_pins import (
+    ACTIVE_PINS,
+    EXPECTED_SRT_COMMIT,
+    EXPECTED_SRT_VERSION,
+    EXPECTED_TELEMETRY_COMMIT,
+    FIPS_PINS_2026_11_13,
+    SRT_REPOSITORY,
+    TransportPins,
+    read_bundle_result,
+)
 
 
-EXPECTED_SRT_COMMIT = "e45d0edd346e5c427d85e4c3b1ac605c81a23397"
-EXPECTED_SRT_VERSION = "0.3.2"
-EXPECTED_TELEMETRY_COMMIT = "d03ca4527b005be0cfbe542ddaac6c0ede5e7955"
 # Retained healthy pilots are evidence only for their own recorded revisions.
 # Each historical bundle is accepted solely when its original result manifest
 # matches the digest recorded here; a new run cannot present an old pin as the
-# active candidate. See ADR-0006 to ADR-0013.
+# active candidate. See ADR-0015.
 HISTORICAL_G4_BUNDLES = {
+    # 2026-11-13-g4-srt-over-fips-live-43402398402
+    "b94d1944878404ac9758defecfde67de44f6588c938cd20090489e2da06ace28": FIPS_PINS_2026_11_13,
     # 2026-11-12, run 43244297357: SRT v0.3.2, Telemetry 7a6b8eff, FIPS v0.5.3.
     "90b1e2eb992d3878d73e96a7fa0ebd257290cc8225f925009a11e42adbbf1a6b": {
         "srt_commit": "e45d0edd346e5c427d85e4c3b1ac605c81a23397",
@@ -99,10 +108,6 @@ HISTORICAL_G4_BUNDLES = {
         "fips_commit": "f4a5b4a8e61e340e6be7551608109a5c399f8353",
     },
 }
-HISTORICAL_SRT_COMMITS = frozenset(
-    bundle["srt_commit"] for bundle in HISTORICAL_G4_BUNDLES.values()
-)
-SRT_REPOSITORY = "https://github.com/Robotweax/srt.git"
 TELEMETRY_REPOSITORY = "https://github.com/Robotweax/srt_telemetry.git"
 SENDER_EVENT_NAMESPACE = "86b17e98-889a-5e37-af06-9456c88e70bc"
 RECEIVER_EVENT_NAMESPACE = "77498a2d-e83f-575f-8349-d6980f42269d"
@@ -343,7 +348,7 @@ def _recording_arguments(
         "--provider-revision",
         EXPECTED_SRT_COMMIT,
         "--build-profile",
-        "ubuntu-24.04-release-shared-openssl",
+        ACTIVE_PINS.build_profile,
         "--message-bytes",
         str(MESSAGE_BYTES),
         "--recorder-capacity",
@@ -951,11 +956,7 @@ def run_g4_srt_over_fips_live(
 
 
 def validate_g4_live_capture_result(
-    result: Any,
-    *,
-    expected_srt_commit: str = EXPECTED_SRT_COMMIT,
-    expected_telemetry_commit: str = EXPECTED_TELEMETRY_COMMIT,
-    expected_fips_commit: str = EXPECTED_FIPS_COMMIT,
+    result: Any, *, pins: TransportPins = ACTIVE_PINS
 ) -> None:
     if not isinstance(result, dict):
         raise ContractError("G4 live result must be an object")
@@ -1034,12 +1035,12 @@ def validate_g4_live_capture_result(
         raise ContractError("G4 live provenance is invalid")
     for field, expected in (
         ("fips_repository", FIPS_REPOSITORY),
-        ("fips_commit", expected_fips_commit),
+        ("fips_commit", pins.fips_commit),
         ("fips_source_tree_state", "clean"),
-        ("srt_repository", SRT_REPOSITORY),
-        ("srt_commit", expected_srt_commit),
+        ("srt_repository", pins.srt_repository),
+        ("srt_commit", pins.srt_commit),
         ("telemetry_repository", TELEMETRY_REPOSITORY),
-        ("telemetry_commit", expected_telemetry_commit),
+        ("telemetry_commit", pins.telemetry_commit),
     ):
         if provenance.get(field) != expected:
             raise ContractError(f"G4 live provenance {field} is invalid")
@@ -1111,35 +1112,8 @@ def validate_g4_live_capture_result(
 
 def validate_g4_live_capture_bundle(directory: Path) -> None:
     directory = directory.resolve()
-    result_path = directory / "result.json"
-    result = load_json(result_path)
-    provenance = result.get("provenance") if isinstance(result, dict) else None
-    expected_srt_commit = EXPECTED_SRT_COMMIT
-    expected_srt_version = EXPECTED_SRT_VERSION
-    expected_telemetry_commit = EXPECTED_TELEMETRY_COMMIT
-    expected_fips_commit = EXPECTED_FIPS_COMMIT
-    # A bundle is historical when any recorded pin differs from the active set; it is
-    # then accepted only through its digest-locked entry, with that entry's pins.
-    current = (EXPECTED_SRT_COMMIT, EXPECTED_TELEMETRY_COMMIT, EXPECTED_FIPS_COMMIT)
-    if isinstance(provenance, dict) and tuple(
-        provenance.get(field) for field in ("srt_commit", "telemetry_commit", "fips_commit")
-    ) != current and provenance.get("srt_commit") in HISTORICAL_SRT_COMMITS | {EXPECTED_SRT_COMMIT}:
-        historical = HISTORICAL_G4_BUNDLES.get(sha256_file(result_path))
-        if historical is None or any(
-            historical[field] != provenance.get(field)
-            for field in ("srt_commit", "telemetry_commit", "fips_commit")
-        ):
-            raise ContractError("historical G4 result digest mismatch")
-        expected_srt_commit = historical["srt_commit"]
-        expected_srt_version = historical["srt_version"]
-        expected_telemetry_commit = historical["telemetry_commit"]
-        expected_fips_commit = historical["fips_commit"]
-    validate_g4_live_capture_result(
-        result,
-        expected_srt_commit=expected_srt_commit,
-        expected_telemetry_commit=expected_telemetry_commit,
-        expected_fips_commit=expected_fips_commit,
-    )
+    result, pins = read_bundle_result(directory, HISTORICAL_G4_BUNDLES, "G4")
+    validate_g4_live_capture_result(result, pins=pins)
     if result["status"] == "failed":
         return
     for name, record in result["files"].items():
@@ -1152,11 +1126,11 @@ def validate_g4_live_capture_bundle(directory: Path) -> None:
             raise ContractError(f"G4 live bundle file digest/size mismatch: {name}")
 
     for role in ("sender", "receiver"):
+        context = load_json(directory / f"{role}-context.json")
         records = _read_jsonl(directory / f"{role}-source.jsonl")
         if (
             not records
-            or records[0].get("providerVersion") != expected_srt_version
-            or records[0].get("providerRevision") != expected_srt_commit
+            or not pins.matches_recording(records[0], context)
         ):
             raise ContractError(
                 f"G4 live {role} provider identity does not match SRT provenance"

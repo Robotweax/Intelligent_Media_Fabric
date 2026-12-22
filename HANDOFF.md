@@ -1,6 +1,6 @@
 # Agent handoff — Intelligent Media Fabric
 
-Snapshot: 2026-11-12. This is an orientation file, not a substitute for the
+Snapshot updated 2026-12-22. This is an orientation file, not a substitute for the
 current `main`, PR checks, ADRs or gate registry. Refresh remote state before
 making a decision. The repository is public under the MIT license
 ([ADR-0011](docs/decisions/0011-mit-license-and-public-repository.md)) and pre-alpha; no
@@ -62,17 +62,16 @@ workflows must agree with it. Do not substitute a moving `main` or a local build
 
 | Component | Selected revision | Role |
 | --- | --- | --- |
-| Robotweax SRT v0.3.2 | `e45d0edd346e5c427d85e4c3b1ac605c81a23397` | Public C API and `librobotweax-srt` media transport |
-| Robotweax SRT Telemetry | `d03ca4527b005be0cfbe542ddaac6c0ede5e7955` | Public SRT adapter and source measurements; incident peer with group mode ([ADR-0013](docs/decisions/0013-telemetry-group-mode-pin.md)) |
+| Robotweax Transport v1.0.1 | `87144bd010f2f678ea4d9b5254e816c0e9e7f133` | Public C API and `librobotweax-srt` media transport |
+| Robotweax SRT Telemetry | `181fccf1cb90918c52f046e9271c039312a7301d` | Public adapter, group peer and sender advice fix ([ADR-0015](docs/decisions/0015-transport-101-refresh.md)) |
 | FIPS v0.5.3 | `f4a5b4a8e61e340e6be7551608109a5c399f8353` | External daemon and `fips0` overlay |
 
 The historical FIPS development candidate in the manifest is research-only.
 Toolchain and action pins are in
 [`dependency-pins/toolchain.json`](dependency-pins/toolchain.json) and the
-workflows. The G4 workflow needs the repository secret `ROBOTWEAX_REPO_TOKEN`
-with read-only Contents access to SRT Telemetry and SRT (both public now, but the workflows
-still require the token); the secret
-value is neither in source nor in retained evidence. Do not expose or broaden it.
+workflows. Live SRT workflows use public checkouts without a separate repository
+secret. The [fourteen new captures](docs/decisions/0015-transport-101-refresh.md)
+are still pending. Keep all earlier captures at their original pins.
 
 ## Evidence and its limits
 
@@ -169,7 +168,7 @@ clock domains, route epochs and downstream identity checks.
 
 1. Repeat the direct-SRT control (G1) — the
    [first run](docs/qualification/g1-direct-srt-baseline-2026-10-22.md) is retained — then
-   compare direct SRT with SRT-over-FIPS at the same 0.3.2 pin for G3. Freeze the workload and budgets
+   compare direct SRT with SRT-over-FIPS at the same 1.0.1 pin for G3. Freeze the workload and budgets
    before claiming throughput, CPU, RSS, wire or timing effects. OD-01, OD-03,
    OD-04 and OD-14 remain prerequisites for a G3 decision.
 2. Build on the [first faulted-diamond run](docs/qualification/g4-faulted-diamond-2026-10-28.md):

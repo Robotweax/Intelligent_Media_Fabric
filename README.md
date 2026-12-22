@@ -64,10 +64,10 @@ For continuation on another machine, start with the [agent handoff](HANDOFF.md).
 
 ## Local checks
 
-New experiments pin SRT v0.3.2, SRT Telemetry `d03ca452` and FIPS v0.5.3 as
-**requalification candidates**, not as already qualified releases. See
-[ADR-0013](docs/decisions/0013-telemetry-group-mode-pin.md), [ADR-0010](docs/decisions/0010-srt-032-refresh.md), [ADR-0009](docs/decisions/0009-faulted-diamond-media-observation.md), [ADR-0008](docs/decisions/0008-srt-031-refresh.md), [ADR-0007](docs/decisions/0007-dependency-refresh-2026-10-22.md)
-and the [refresh assessment](docs/qualification/dependency-refresh-2026-10-22.md).
+New experiments use Robotweax Transport v1.0.1, SRT Telemetry `181fccf1` and FIPS v0.5.3.
+[ADR-0015](docs/decisions/0015-transport-101-refresh.md) describes the ABI change and
+the required requalification runs. All 48 earlier bundles remain evidence for their
+original builds. Gate statuses are unchanged.
 
 Python 3.11 or newer is the only requirement for the initial harness.
 
@@ -98,9 +98,9 @@ and runs are not included and keep their own licenses. See
 [LICENSE_POLICY.md](LICENSE_POLICY.md), [THIRD_PARTY.md](THIRD_PARTY.md), and
 [CONTRIBUTING.md](CONTRIBUTING.md).
 
-Every component the experiments build is public: Robotweax Transport, Telemetry SDK for SRT (public
-since 2026-11-13) and FIPS. The G1 and G4 experiment workflows still check the first two out with
-this repository's read token and fail without it, so they do not yet run for pull requests from
-forks. `make check` needs nothing but Python.
+Robotweax Transport, Telemetry SDK for SRT and FIPS are public. The live SRT jobs
+check out exact revisions with read-only permissions. Privileged experiments run on
+manual dispatch or eligible same-repository pull requests. Forks can run the
+Python checks without dependency secrets.
 
 SRT is a registered trademark of Haivision Systems Inc. [SRT Alliance trademark terms](https://srtalliance.org/membership-terms/).

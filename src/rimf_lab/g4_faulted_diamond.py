@@ -96,6 +96,12 @@ from .g4_srt_over_fips import (
 from .media_frames import assess_media_frames
 from .media_stream import GAP_THRESHOLD_NS, TS_PACKET_BYTES, datagram_interval_ns
 from .srt_adapter import adapt_srt_telemetry_jsonl
+from .transport_pins import (
+    ACTIVE_PINS,
+    FIPS_PINS_2026_11_13,
+    TransportPins,
+    read_bundle_result,
+)
 
 EVIDENCE_TYPE = "g4-faulted-diamond"
 DEVICE_ID = "four-node-faulted-diamond"
@@ -122,6 +128,22 @@ _PINS_2026_11_12 = {
     "fips_commit": "f4a5b4a8e61e340e6be7551608109a5c399f8353",
 }
 HISTORICAL_G4_FAULTED_DIAMOND_BUNDLES = {
+    # 2026-11-13-g4-faulted-diamond-fast-detection-default-coordinator-restart-transit-sigkill-43402399663
+    "0a73eb6e20e1465e363fec80c1edc4e64313c293204271863951a76f129816d0": FIPS_PINS_2026_11_13,
+    # 2026-11-13-g4-faulted-diamond-fast-detection-default-none-transit-sigkill-43402399663
+    "a7bb6d53ca10b8092d37b9ea932448b278bf1246aea25ad55cb168d4a73061e6": FIPS_PINS_2026_11_13,
+    # 2026-11-13-g4-faulted-diamond-fast-detection-extended-none-transit-blackhole-43402399663
+    "5cd19dde032744c1e641ad4749e8ccd94164b6bdb836ec27a7f15397072f9e50": FIPS_PINS_2026_11_13,
+    # 2026-11-13-g4-faulted-diamond-fast-detection-extended-none-transit-sigkill-43402399663
+    "3b1d6bea16cf44ccf17f51b37df08eae956fdbd04e5bdd6018ff8d14a8c453f0": FIPS_PINS_2026_11_13,
+    # 2026-11-13-g4-faulted-diamond-g2-alternate-route-default-coordinator-restart-transit-sigkill-43402399663
+    "a15d31c50aa19f5454b3874333d38457c7a76786230197894065ee408bd3463b": FIPS_PINS_2026_11_13,
+    # 2026-11-13-g4-faulted-diamond-g2-alternate-route-default-none-transit-sigkill-43402399663
+    "aefdfc179385acbe2fbb62e4a6a7f7b20e6015bccbbe346ded42741e804deed3": FIPS_PINS_2026_11_13,
+    # 2026-11-13-g4-faulted-diamond-g2-alternate-route-extended-none-transit-blackhole-43402399663
+    "b797a5c7a37349ddc0b92a4bc67b8e43a5173af30c28e9ddaffa864b94ccd13e": FIPS_PINS_2026_11_13,
+    # 2026-11-13-g4-faulted-diamond-g2-alternate-route-extended-none-transit-sigkill-43402399663
+    "ff1e5dcf6d2b4da5df809910e1ebedc2115b3fbc15e4b4954d2d03eb5e453f04": FIPS_PINS_2026_11_13,
     # 2026-10-28, run 40743995191: first faulted-diamond run (SRT v0.3.1, Telemetry 1b12f8d7, FIPS v0.5.3).
     "dfc3d7b69bdc3adb6db219ffca7a7a47e8aaead5861e242676b22c1ac36abdf1": _PINS_2026_10_28,
     # 2026-10-28, run 40748574042: repeat (SRT v0.3.1, Telemetry 1b12f8d7, FIPS v0.5.3).
@@ -546,7 +568,7 @@ def _peer_arguments(role: str, recording: Path, flow_id: str, peer_idle_ms: int)
         "--flow-id", flow_id,
         "--provider-version", EXPECTED_SRT_VERSION,
         "--provider-revision", EXPECTED_SRT_COMMIT,
-        "--build-profile", "ubuntu-24.04-release-shared-openssl",
+        "--build-profile", ACTIVE_PINS.build_profile,
         "--recorder-capacity", str(RECORDER_CAPACITY),
     ]
 
@@ -1550,11 +1572,7 @@ def _require(condition: bool, message: str) -> None:
 
 
 def validate_g4_faulted_diamond_result(
-    result: Any,
-    *,
-    expected_srt_commit: str = EXPECTED_SRT_COMMIT,
-    expected_telemetry_commit: str = EXPECTED_TELEMETRY_COMMIT,
-    expected_fips_commit: str = EXPECTED_FIPS_COMMIT,
+    result: Any, *, pins: TransportPins = ACTIVE_PINS
 ) -> None:
     _require(isinstance(result, dict), "faulted-diamond result must be an object")
     _require(result.get("schema_version") == 1 and result.get("evidence_type") == EVIDENCE_TYPE,
@@ -1589,10 +1607,10 @@ def validate_g4_faulted_diamond_result(
              "passed faulted-diamond result fields are invalid")
     _require(all(cleanup.values()), "passed faulted-diamond result requires complete cleanup")
     provenance = result["provenance"]
-    for field, expected in (("fips_repository", FIPS_REPOSITORY), ("fips_commit", expected_fips_commit),
-                            ("fips_source_tree_state", "clean"), ("srt_repository", SRT_REPOSITORY),
-                            ("srt_commit", expected_srt_commit), ("telemetry_repository", TELEMETRY_REPOSITORY),
-                            ("telemetry_commit", expected_telemetry_commit)):
+    for field, expected in (("fips_repository", FIPS_REPOSITORY), ("fips_commit", pins.fips_commit),
+                            ("fips_source_tree_state", "clean"), ("srt_repository", pins.srt_repository),
+                            ("srt_commit", pins.srt_commit), ("telemetry_repository", TELEMETRY_REPOSITORY),
+                            ("telemetry_commit", pins.telemetry_commit)):
         _require(provenance.get(field) == expected, f"faulted-diamond provenance {field} is invalid")
     _require(str(provenance.get("ffmpeg_version", "")).startswith(EXPECTED_FFMPEG_VERSION + " "),
              "faulted-diamond provenance ffmpeg_version is invalid")
@@ -1703,20 +1721,8 @@ def validate_reconnect_record(record: Any, profile: dict) -> None:
 
 def validate_g4_faulted_diamond_bundle(directory: Path) -> None:
     directory = directory.resolve()
-    result_path = directory / "result.json"
-    result = load_json(result_path)
-    pins = HISTORICAL_G4_FAULTED_DIAMOND_BUNDLES.get(sha256_file(result_path), {
-        "srt_commit": EXPECTED_SRT_COMMIT,
-        "srt_version": EXPECTED_SRT_VERSION,
-        "telemetry_commit": EXPECTED_TELEMETRY_COMMIT,
-        "fips_commit": EXPECTED_FIPS_COMMIT,
-    })
-    validate_g4_faulted_diamond_result(
-        result,
-        expected_srt_commit=pins["srt_commit"],
-        expected_telemetry_commit=pins["telemetry_commit"],
-        expected_fips_commit=pins["fips_commit"],
-    )
+    result, pins = read_bundle_result(directory, HISTORICAL_G4_FAULTED_DIAMOND_BUNDLES, "faulted-diamond")
+    validate_g4_faulted_diamond_result(result, pins=pins)
     if result["status"] == "failed":
         return
     for name, record in result["files"].items():
@@ -1749,13 +1755,12 @@ def validate_g4_faulted_diamond_bundle(directory: Path) -> None:
         for role, namespace in (("sender", sender_namespace), ("receiver", receiver_namespace)):
             label = f"{role}{suffix}"
             context = load_json(directory / f"{role}-context{suffix}.json")
-            _require(context.get("event_namespace") == namespace
+            _require(isinstance(context, dict) and context.get("event_namespace") == namespace
                      and context.get("route_epoch_transitions") == [
                          {"route_epoch": 2, "from_monotonic_ns": marker["monotonic_ns"]}],
                      f"{label} adapter context does not carry the observed route epoch marker")
             records = _read_jsonl(directory / f"{role}-source{suffix}.jsonl")
-            _require(bool(records) and records[0].get("providerVersion") == pins["srt_version"]
-                     and records[0].get("providerRevision") == pins["srt_commit"],
+            _require(bool(records) and pins.matches_recording(records[0], context),
                      f"{label} provider identity does not match provenance")
             with tempfile.TemporaryDirectory() as scratch:
                 replay = Path(scratch) / "replay.jsonl"

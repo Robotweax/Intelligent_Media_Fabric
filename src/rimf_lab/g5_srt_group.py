@@ -90,7 +90,20 @@ from .g4_srt_over_fips import (
 from .media_frames import assess_media_frames
 from .media_stream import GAP_THRESHOLD_NS, datagram_interval_ns
 from .srt_adapter import adapt_srt_telemetry_jsonl
+from .transport_pins import (
+    ACTIVE_PINS,
+    PINS_2026_11_13,
+    TransportPins,
+    read_bundle_result,
+)
 
+
+HISTORICAL_G5_BUNDLES = {
+    # 2026-11-14-g5-srt-group-backup-43567524615
+    "151f269b383e883541137656ea8927aef56043b76496485d14082de6eaecbb63": PINS_2026_11_13,
+    # 2026-11-14-g5-srt-group-broadcast-43567524615
+    "a78d5edac1c6638bd053e1815ca857371534cc4dd760459bb292fb5180a1c01b": PINS_2026_11_13,
+}
 
 EVIDENCE_TYPE = "g5-srt-group"
 DEVICE_ID = "four-node-group-diamond"
@@ -427,7 +440,7 @@ def run_g5_srt_group(
                     "--message-bytes", str(DATAGRAM_BYTES),
                     "--jsonl-output", str(recording), "--flow-id", flow_id,
                     "--provider-version", EXPECTED_SRT_VERSION, "--provider-revision", EXPECTED_SRT_COMMIT,
-                    "--build-profile", "ubuntu-24.04-release-shared-openssl",
+                    "--build-profile", ACTIVE_PINS.build_profile,
                     "--recorder-capacity", str(RECORDER_CAPACITY)]
 
         listener = _Peer(_peer_command(
@@ -811,7 +824,9 @@ def _require(condition: bool, message: str) -> None:
         raise ContractError(message)
 
 
-def validate_g5_srt_group_result(result: Any) -> None:
+def validate_g5_srt_group_result(
+    result: Any, *, pins: TransportPins = ACTIVE_PINS
+) -> None:
     _require(isinstance(result, dict), "SRT-group result must be an object")
     _require(result.get("schema_version") == 1 and result.get("evidence_type") == EVIDENCE_TYPE,
              "SRT-group result schema/evidence_type is invalid")
@@ -842,9 +857,9 @@ def validate_g5_srt_group_result(result: Any) -> None:
              "passed SRT-group result fields are invalid")
     _require(all(cleanup.values()), "passed SRT-group result requires complete cleanup")
     provenance = result["provenance"]
-    for field, expected in (("srt_repository", SRT_REPOSITORY), ("srt_commit", EXPECTED_SRT_COMMIT),
+    for field, expected in (("srt_repository", pins.srt_repository), ("srt_commit", pins.srt_commit),
                             ("telemetry_repository", TELEMETRY_REPOSITORY),
-                            ("telemetry_commit", EXPECTED_TELEMETRY_COMMIT)):
+                            ("telemetry_commit", pins.telemetry_commit)):
         _require(provenance.get(field) == expected, f"SRT-group provenance {field} is invalid")
     _require(str(provenance.get("ffmpeg_version", "")).startswith(EXPECTED_FFMPEG_VERSION + " "),
              "SRT-group provenance ffmpeg_version is invalid")
@@ -888,8 +903,8 @@ def validate_g5_srt_group_result(result: Any) -> None:
 
 def validate_g5_srt_group_bundle(directory: Path) -> None:
     directory = directory.resolve()
-    result = load_json(directory / "result.json")
-    validate_g5_srt_group_result(result)
+    result, pins = read_bundle_result(directory, HISTORICAL_G5_BUNDLES, "SRT-group")
+    validate_g5_srt_group_result(result, pins=pins)
     if result["status"] == "failed":
         return
     for name, record in result["files"].items():
@@ -898,11 +913,13 @@ def validate_g5_srt_group_bundle(directory: Path) -> None:
         except OSError as exc:
             raise ContractError(f"cannot read SRT-group file {name}: {exc}") from exc
         _require(actual == record, f"SRT-group file digest/size mismatch: {name}")
-    timeline = validate_group_files(directory, result)[-1]
+    timeline = validate_group_files(directory, result, pins)[-1]
     _require(timeline == result["timeline"], "timeline is not reproducible from the retained files")
 
 
-def validate_group_files(directory: Path, result: dict) -> tuple[list[dict], dict, dict[str, Any]]:
+def validate_group_files(
+    directory: Path, result: dict, pins: TransportPins
+) -> tuple[list[dict], dict, dict[str, Any]]:
     """Validate the files every group bundle holds; return fault events, collector and timeline.
 
     Shared by stage 1 and the group-over-FIPS stage. The caller has validated `result` and
@@ -940,12 +957,11 @@ def validate_group_files(directory: Path, result: dict) -> tuple[list[dict], dic
             label = f"{role} member {member}"
             suffix = f"member-{member}"
             context = load_json(directory / f"{role}-context.{suffix}.json")
-            _require(context.get("event_namespace") == member_event_namespace(role, member)
+            _require(isinstance(context, dict) and context.get("event_namespace") == member_event_namespace(role, member)
                      and "route_epoch_transitions" not in context,
                      f"{label} adapter context is not the predeclared context")
             records = _read_jsonl(directory / f"{role}-source.{suffix}.jsonl")
-            _require(bool(records) and records[0].get("providerVersion") == EXPECTED_SRT_VERSION
-                     and records[0].get("providerRevision") == EXPECTED_SRT_COMMIT,
+            _require(bool(records) and pins.matches_recording(records[0], context),
                      f"{label} provider identity does not match provenance")
             with tempfile.TemporaryDirectory() as scratch:
                 replay = Path(scratch) / "replay.jsonl"

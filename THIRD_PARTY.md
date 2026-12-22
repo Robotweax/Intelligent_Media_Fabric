@@ -8,7 +8,7 @@ Its presence in the pin file does not copy, redistribute, sublicense, or approve
 
 | Component | Initial treatment | Distribution status |
 | --- | --- | --- |
-| Robotweax SRT | External pinned build; public installed API | Not included |
+| Robotweax Transport | External pinned build; public installed API | Not included |
 | Robotweax SRT Telemetry | External pinned build; versioned C ABI candidate | Not included |
 | FIPS | External pinned daemon through `fips0`; control-socket candidate | Not included |
 

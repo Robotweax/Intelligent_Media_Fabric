@@ -475,27 +475,20 @@ class ResultContractTests(unittest.TestCase):
             with self.subTest(bundle=bundle.name):
                 validate_g4_faulted_diamond_bundle(bundle)
         # The same bundle with a re-serialized manifest no longer matches its digest
-        # and is judged against the active pins.
+        # and cannot select a historical contract.
         with tempfile.TemporaryDirectory() as directory:
             copy = Path(directory) / "bundle"
             shutil.copytree(bundles[0], copy)
             manifest = json.loads((copy / "result.json").read_text())
             (copy / "result.json").write_text(json.dumps(manifest) + "\n", encoding="utf-8")
-            with self.assertRaisesRegex(ContractError, "provenance srt_commit"):
+            with self.assertRaisesRegex(ContractError, "historical faulted-diamond result digest mismatch"):
                 validate_g4_faulted_diamond_bundle(copy)
-        # A bundle that differs from the active pins only in its Telemetry revision is
-        # historical too.
-        telemetry_only = [path for path in bundles
-                          if json.loads((path / "result.json").read_text())["provenance"]["srt_commit"]
-                          == EXPECTED_SRT_COMMIT]
-        self.assertTrue(telemetry_only)
-        with tempfile.TemporaryDirectory() as directory:
-            copy = Path(directory) / "bundle"
-            shutil.copytree(telemetry_only[0], copy)
-            manifest = json.loads((copy / "result.json").read_text())
-            (copy / "result.json").write_text(json.dumps(manifest) + "\n", encoding="utf-8")
-            with self.assertRaisesRegex(ContractError, "provenance telemetry_commit"):
-                validate_g4_faulted_diamond_bundle(copy)
+
+    def test_active_transport_rejects_previous_telemetry(self):
+        result = passed_result()
+        result["provenance"]["telemetry_commit"] = "d03ca4527b005be0cfbe542ddaac6c0ede5e7955"
+        with self.assertRaisesRegex(ContractError, "provenance telemetry_commit"):
+            validate_g4_faulted_diamond_result(result)
 
     def test_rejects_invalid_results(self):
         cases = (
