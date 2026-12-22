@@ -22,6 +22,7 @@ from rimf_lab.g4_srt_over_fips import (
     EXPECTED_SRT_COMMIT,
     EXPECTED_SRT_VERSION,
     EXPECTED_TELEMETRY_COMMIT,
+    SRT_REPOSITORY,
 )
 
 
@@ -36,14 +37,20 @@ class DependencyPinTests(unittest.TestCase):
         srt = next(
             item for item in manifest["dependencies"] if item["id"] == "robotweax-srt"
         )
+        self.assertEqual(srt["repository"], SRT_REPOSITORY)
         self.assertEqual(srt["version"], f"v{EXPECTED_SRT_VERSION}")
         self.assertEqual(pins["robotweax-srt-telemetry"], EXPECTED_TELEMETRY_COMMIT)
         self.assertEqual(pins["fips-release-candidate"], EXPECTED_FIPS_COMMIT)
 
     def test_all_live_workflows_match_runner_pins(self):
-        workflows = list((ROOT / ".github/workflows").glob("fips-*.yml"))
-        workflows.append(ROOT / ".github/workflows/g4-srt-over-fips-live.yml")
-        self.assertEqual(len(workflows), 9)
+        live_dir = ROOT / ".github/workflows"
+        over_fips = (
+            live_dir / "g4-srt-over-fips-live.yml",
+            live_dir / "g4-faulted-diamond.yml",
+            live_dir / "g5-srt-group-fips.yml",
+        )
+        workflows = [*live_dir.glob("fips-*.yml"), *over_fips]
+        self.assertEqual(len(workflows), 11)
         for workflow in workflows:
             with self.subTest(workflow=workflow.name):
                 text = workflow.read_text()
@@ -55,17 +62,31 @@ class DependencyPinTests(unittest.TestCase):
                     self.assertRegex(text, rf"(?m)^  {key}: {re.escape(value)}$")
                 self.assertIn("libclang-dev", text)
                 self.assertNotIn("v0.4.2", text)
+        script = (ROOT / ".github/scripts/build-transport-peer.sh").read_text()
+        self.assertIn('ctest --test-dir "$TELEMETRY_BUILD" --output-on-failure', script)
+        self.assertIn('cmake --install "$SRT_BUILD"', script)
+        self.assertIn('SRT_INCLUDE_DIR="$prefix/include/robotweax-srt"', script)
+        self.assertIn("ROBOTWEAX_SRT_CRYPTO_BACKEND=openssl", script)
+        self.assertIn("ROBOTWEAX_SRT_ENABLE_PQC=OFF", script)
+        self.assertIn("librobotweax-srt.so.1", script)
+        self.assertIn(f'"$library.{EXPECTED_SRT_VERSION}"', script)
         for srt_workflow in (
-            workflows[-1],
-            ROOT / ".github/workflows/g1-direct-srt-baseline.yml",
+            *over_fips,
+            live_dir / "g1-direct-srt-baseline.yml",
+            live_dir / "g5-srt-group.yml",
         ):
             with self.subTest(workflow=srt_workflow.name):
                 live = srt_workflow.read_text()
                 self.assertIn(f"SRT_COMMIT: {EXPECTED_SRT_COMMIT}", live)
                 self.assertIn(f"TELEMETRY_COMMIT: {EXPECTED_TELEMETRY_COMMIT}", live)
                 self.assertNotIn("/libsrt.so", live)
-                self.assertIn("/librobotweax-srt.so", live)
-                self.assertIn('ctest --test-dir "$TELEMETRY_BUILD" --output-on-failure', live)
+                self.assertIn("repository: Robotweax/transport", live)
+                self.assertIn("repository: Robotweax/srt_telemetry", live)
+                self.assertIn("python3-jsonschema", live)
+                self.assertNotIn("ROBOTWEAX_REPO_TOKEN", live)
+                self.assertIn("bash .github/scripts/build-transport-peer.sh", live)
+                self.assertIn('--srt-library "$SRT_BUILD/stage/lib/librobotweax-srt.so"', live)
+                self.assertIn('--library-dir "$SRT_BUILD/stage/lib"', live)
         baseline = (ROOT / ".github/workflows/g1-direct-srt-baseline.yml").read_text()
         self.assertNotIn("FIPS_COMMIT", baseline)
         self.assertNotIn("fips0", baseline)

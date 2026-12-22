@@ -298,11 +298,13 @@ validates the separate `srt`, `fips.mmp`, and `media.application` namespaces, an
 ordering assessments cite the exact selected input artifacts. A successful experiment still
 records both G3 and G4 as `not-passed`; it qualifies the capture path, not diagnosis or control.
 
-The workflow was written when Robotweax SRT and SRT Telemetry were private repositories and still
-requires the repository secret `ROBOTWEAX_REPO_TOKEN`, although both are public now (Telemetry since
-2026-11-13). It must be a fine-grained token or GitHub App token with
-read-only Contents access to exactly `Robotweax/srt` and `Robotweax/srt_telemetry`; the workflow
-does not persist checkout credentials and its own repository permission remains `contents: read`.
+The five live SRT workflows use the public Transport and Telemetry repositories
+with read-only permissions and disable credential persistence. The
+[shared build](../../.github/scripts/build-transport-peer.sh) installs the pinned
+shared library and headers, checks the package version and the peer's resolved
+ABI 1 library, and runs the full Telemetry suite before capture. The
+[active pins](../decisions/0015-transport-101-refresh.md) apply to new results.
+Historical pins require the exact registered result digest for that experiment.
 
 ## Privileged G1 direct-SRT baseline
 

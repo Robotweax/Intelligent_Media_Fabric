@@ -43,7 +43,10 @@
       ],
       "properties": {
         "project_revision": {"type": "string", "pattern": "^[0-9a-f]{40}$"},
-        "srt_repository": {"const": "https://github.com/Robotweax/srt.git"},
+        "srt_repository": {
+          "description": "New runs use transport.git. Bundle replay accepts srt.git only for registered historical manifest digests.",
+          "enum": ["https://github.com/Robotweax/transport.git", "https://github.com/Robotweax/srt.git"]
+        },
         "srt_commit": {"type": "string", "pattern": "^[0-9a-f]{40}$"},
         "srt_library_sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
         "telemetry_repository": {"const": "https://github.com/Robotweax/srt_telemetry.git"},

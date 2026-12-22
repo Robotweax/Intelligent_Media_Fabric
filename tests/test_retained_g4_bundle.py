@@ -12,6 +12,7 @@ from rimf_lab.g4_srt_over_fips import (
     EXPECTED_FIPS_COMMIT,
     EXPECTED_SRT_COMMIT,
     EXPECTED_TELEMETRY_COMMIT,
+    SRT_REPOSITORY,
     validate_g4_live_capture_bundle,
 )
 
@@ -89,6 +90,7 @@ class RetainedG4BundleTests(unittest.TestCase):
             shutil.copytree(bundle, copy)
             result_path = copy / "result.json"
             result = json.loads(result_path.read_text(encoding="utf-8"))
+            result["provenance"]["srt_repository"] = SRT_REPOSITORY
             result["provenance"]["srt_commit"] = EXPECTED_SRT_COMMIT
             result["provenance"]["telemetry_commit"] = EXPECTED_TELEMETRY_COMMIT
             result["provenance"]["fips_commit"] = EXPECTED_FIPS_COMMIT

@@ -1,25 +1,25 @@
 {
   "schema_version": 1,
-  "as_of": "2026-11-13",
+  "as_of": "2026-12-22",
   "dependencies": [
     {
       "id": "robotweax-srt",
-      "repository": "https://github.com/Robotweax/srt.git",
-      "version": "v0.3.2",
-      "commit": "e45d0edd346e5c427d85e4c3b1ac605c81a23397",
+      "repository": "https://github.com/Robotweax/transport.git",
+      "version": "v1.0.1",
+      "commit": "87144bd010f2f678ea4d9b5254e816c0e9e7f133",
       "role": "media-transport",
       "integration": "external-public-api",
       "evidence_class": "requalification-candidate",
-      "selection_adr": "ADR-0010"
+      "selection_adr": "ADR-0015"
     },
     {
       "id": "robotweax-srt-telemetry",
       "repository": "https://github.com/Robotweax/srt_telemetry.git",
-      "commit": "d03ca4527b005be0cfbe542ddaac6c0ede5e7955",
+      "commit": "181fccf1cb90918c52f046e9271c039312a7301d",
       "role": "srt-observation",
       "integration": "external-versioned-c-abi",
       "evidence_class": "pre-alpha-candidate",
-      "selection_adr": "ADR-0013"
+      "selection_adr": "ADR-0015"
     },
     {
       "id": "fips-release-candidate",

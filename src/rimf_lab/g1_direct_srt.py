@@ -62,6 +62,12 @@ from .g4_srt_over_fips import (
     _write_json,
 )
 from .srt_adapter import adapt_srt_telemetry_jsonl
+from .transport_pins import (
+    ACTIVE_PINS,
+    PINS_2026_11_13,
+    TransportPins,
+    read_bundle_result,
+)
 
 
 EVIDENCE_TYPE = "g1-direct-srt-baseline"
@@ -69,6 +75,8 @@ EVIDENCE_TYPE = "g1-direct-srt-baseline"
 # Each historical bundle is accepted solely when its result manifest matches
 # the digest recorded here; a new run cannot present an old pin as current.
 HISTORICAL_G1_BUNDLES = {
+    # 2026-11-13-g1-direct-srt-baseline-43402399643
+    "71f456e180b947a2b598ffb376e1664819ed002940cf70abd346af1b983f47ce": PINS_2026_11_13,
     # 2026-11-12, run 43244304465: SRT v0.3.2, Telemetry 7a6b8eff.
     "788587d1ef902e6dd75748398fefc0429bbb9eba24a820452cd3575743dc3816": {
         "srt_commit": "e45d0edd346e5c427d85e4c3b1ac605c81a23397",
@@ -94,9 +102,6 @@ HISTORICAL_G1_BUNDLES = {
         "telemetry_commit": "2447548388a47aaac647bb2eafdc4f9e962f0baa",
     },
 }
-HISTORICAL_G1_SRT_COMMITS = frozenset(
-    bundle["srt_commit"] for bundle in HISTORICAL_G1_BUNDLES.values()
-)
 DEVICE_ID = "two-node-direct-control"
 SENDER_EVENT_NAMESPACE = "3f0b1d6e-7a0c-5d5e-9a62-2f8e4a1c9b10"
 RECEIVER_EVENT_NAMESPACE = "9c4d2e71-5b8f-5a3a-8e0d-6d1f7b2c3a44"
@@ -668,10 +673,7 @@ def _require_non_negative_int(value: Any, context: str) -> int:
 
 
 def validate_g1_direct_srt_result(
-    result: Any,
-    *,
-    expected_srt_commit: str = EXPECTED_SRT_COMMIT,
-    expected_telemetry_commit: str = EXPECTED_TELEMETRY_COMMIT,
+    result: Any, *, pins: TransportPins = ACTIVE_PINS
 ) -> None:
     if not isinstance(result, dict):
         raise ContractError("G1 result must be an object")
@@ -749,10 +751,10 @@ def validate_g1_direct_srt_result(
     if not isinstance(provenance, dict):
         raise ContractError("G1 provenance is invalid")
     for field, expected in (
-        ("srt_repository", SRT_REPOSITORY),
-        ("srt_commit", expected_srt_commit),
+        ("srt_repository", pins.srt_repository),
+        ("srt_commit", pins.srt_commit),
         ("telemetry_repository", TELEMETRY_REPOSITORY),
-        ("telemetry_commit", expected_telemetry_commit),
+        ("telemetry_commit", pins.telemetry_commit),
     ):
         if provenance.get(field) != expected:
             raise ContractError(f"G1 provenance {field} is invalid")
@@ -931,31 +933,8 @@ def _validate_repetition(repetition: Any, position: int, run_id: str) -> None:
 
 def validate_g1_direct_srt_bundle(directory: Path) -> None:
     directory = directory.resolve()
-    result_path = directory / "result.json"
-    result = load_json(result_path)
-    provenance = result.get("provenance") if isinstance(result, dict) else None
-    expected_srt_commit = EXPECTED_SRT_COMMIT
-    expected_srt_version = EXPECTED_SRT_VERSION
-    expected_telemetry_commit = EXPECTED_TELEMETRY_COMMIT
-    # A bundle is historical when any recorded pin differs from the active set; it is
-    # then accepted only through its digest-locked entry, with that entry's pins.
-    current = (EXPECTED_SRT_COMMIT, EXPECTED_TELEMETRY_COMMIT)
-    if isinstance(provenance, dict) and tuple(
-        provenance.get(field) for field in ("srt_commit", "telemetry_commit")
-    ) != current and provenance.get("srt_commit") in HISTORICAL_G1_SRT_COMMITS | {EXPECTED_SRT_COMMIT}:
-        historical = HISTORICAL_G1_BUNDLES.get(sha256_file(result_path))
-        if historical is None or any(
-            historical[field] != provenance.get(field) for field in ("srt_commit", "telemetry_commit")
-        ):
-            raise ContractError("historical G1 result digest mismatch")
-        expected_srt_commit = historical["srt_commit"]
-        expected_srt_version = historical["srt_version"]
-        expected_telemetry_commit = historical["telemetry_commit"]
-    validate_g1_direct_srt_result(
-        result,
-        expected_srt_commit=expected_srt_commit,
-        expected_telemetry_commit=expected_telemetry_commit,
-    )
+    result, pins = read_bundle_result(directory, HISTORICAL_G1_BUNDLES, "G1")
+    validate_g1_direct_srt_result(result, pins=pins)
     if result["status"] == "failed":
         return
     for name, record in result["files"].items():
@@ -969,11 +948,11 @@ def validate_g1_direct_srt_bundle(directory: Path) -> None:
     for repetition in result["repetitions"]:
         rep_dir = directory / f"rep-{repetition['index']}"
         for role in ("sender", "receiver"):
+            context = load_json(rep_dir / f"{role}-context.json")
             records = _read_jsonl(rep_dir / f"{role}-source.jsonl")
             if (
                 not records
-                or records[0].get("providerVersion") != expected_srt_version
-                or records[0].get("providerRevision") != expected_srt_commit
+                or not pins.matches_recording(records[0], context)
                 or records[0].get("flowId") != repetition["flow_id"]
             ):
                 raise ContractError(

@@ -17,6 +17,10 @@ or an approved ADR can change a gate status.
 | G8 Route Control | not-started | Is FIPS control superior enough to justify upstream work or a patch stack? | SRT-group comparison, no flapping, fork/upstream ADR |
 | G9 Generic Multipath | not-started | Does cross-protocol value justify FIPS-near multipath? | ordering, crypto, congestion, recovery, and resource qualification |
 
+[ADR-0015](../decisions/0015-transport-101-refresh.md) selects Transport 1.0.1
+and Telemetry `181fccf1` for fresh experiments. All 48 earlier bundles retain
+their original dependency identities. No 1.0.1 live qualification is claimed.
+
 The 2026-09-19 refresh selects FIPS v0.5.1 and a new immutable SRT main snapshot for
 [requalification](dependency-refresh-2026-09-19.md). Gate statuses remain unchanged; historical
 v0.4.2 evidence is not automatically evidence for v0.5.1.
